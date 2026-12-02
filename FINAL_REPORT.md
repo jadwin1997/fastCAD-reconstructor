@@ -1,0 +1,58 @@
+# Implementation and verification report
+
+**Updated:** 2026-12-02. **Outcome:** a tested, limited **planar/selected cylindrical reconstruction prototype plus a separate faceted organic workflow**, **not the complete project** described in [PLAN.md](PLAN.md). This report does not imply the uncompleted acceptance criteria passed.
+
+## Implemented and tested
+
+- Explicit-unit binary/ASCII STL loading via Trimesh; exact vertex indexing; rejection of degenerate and duplicate triangles.
+- Manifold edge checks, vertex-fan checks, face-adjacency graph, winding correction, closed-component orientation, and nested-shell rejection in tested cases.
+- Connected planar segmentation with a seed-plane growth gate and whole-region weighted orthogonal plane-fit validation. Oriented boundary loops, concave faces and polygonal holes. Redundant collinear shared boundary points are omitted.
+- Construction of shared line edges, analytical OCCT planar faces, sewn solid shells and multiple disjoint solids. No triangle-per-face export fallback.
+- Kernel validity, volume gate, sampled two-direction proximity checks, STEP export followed by STEP reimport and validity/face/volume checks.
+- CLI `inspect`, `segment`, `reconstruct`, `validate`; JSON reports and NPZ segmentation artifacts. Standalone cylinder geometric fitter (not connected to reconstruction).
+- Explicitly declared CAD-origin analytical mode now uses the cylinder fitter to build a full capped circular cylinder (three genuine analytical faces), or an extruded planar profile with one cylindrical through-bore (seven faces for the tested rectangular plate). Each path is checked against the entire STL with sampled bidirectional deviation and volume budgets, then STEP reimport. The bore candidate reports measured diameter/depth; it is not a persisted editable history.
+- PySide6/PyVista GUI (`uv run --extra gui fastcad-gui`) can open an STL, color planar regions, choose planar versus supported analytical path, set units and tolerance, run the CLI pipeline in a subprocess, preview a reimported STEP side by side, cancel work, adjust a supported cylinder/bore radius and export the edited STEP, and save/reopen project settings. A real Wayland/software-rendered screenshot with both source and result viewports was visually inspected (`docs/images/gui-planar-comparison.png`).
+- Optional versioned JSON operation recipe (`--recipe-out`) for a measured cylinder or profile extrusion followed by a cylindrical cut. `fastcad replay recipe.json --radius 4.4 --output edited.step` reconstructs from parameters without the STL. Edit and STEP reimport were checked; the plate-hole volume at the edited radius matched an independent closed-form calculation. This is **not** a FreeCAD feature document.
+- A separate experimental `fastcad organic` mode provides a **fast faceted baseline** using VTK quadric simplification, vertex-to-opposite-surface proximity measurements, topology sanity checks, OCCT shell sewing and STEP reimport. `Cow_Skull.stl` produced one valid 1,500-face solid in 6.53 s (0.2511 mm observed vertex proximity); a 6,000-face version took 19.88 s (0.0949 mm observed). These are **triangular planar CAD faces**, not primitive-fitted or smooth freeform surfaces. Observed errors do not certify a global bound and STEP face count may remain cumbersome for editing. One preliminary VTK decimator variant introduced nonmanifold edges and was rejected; the selected volume-preserving quadric method retained watertightness and Euler characteristic on the tested skull. No claim of being faster than Fusion is supported by a head-to-head test.
+- An optional `--try-primitives` pass promotes only an *entire* well-fitting spherical mesh to a true one-face `GeomAbs_Sphere` STEP; cube-corner false positives are rejected by evaluating face centroids too. A 5,120-triangle synthetic sphere passed and exported in 0.65 s. The cow skull did **not** qualify, so it has no primitives and still has faceted CAD faces. Optional print-aware section checks (`--layer-height`, `--print-axis`, `--xy-tolerance`, `--min-print-island`) verify up to 64 sampled layer midplanes but do not simulate a real slicer or certify print fidelity. On the cow a 0.2 mm layer / 0.5 mm XY / 0.4 mm explicitly ignored-island cutoff selected 6,000 faces in 22.15 s; a 0.3 mm XY target failed under the same 6,000-face cap. This is **not** the requested general mixed primitive/freeform hybrid; local patches, protected mechanical regions and smooth stitching remain unimplemented.
+- Subprocess-based planar benchmark runner with one excluded warm-up, peak RSS and geometric measures.
+
+## Test results
+
+Latest full suite: `QT_QPA_PLATFORM=offscreen PYVISTA_OFF_SCREEN=true uv run --extra dev --extra gui --extra topology pytest -q` → **32 passed**; Ruff and mypy checks pass. Tests include binary/ASCII STL, an OCCT-generated concave prism, polygonal and circular through-holes, rotated box, winding reversal, separate boxes, rejected open mesh and nested shells, cylinder fitting and short-arc rejection, actual cylinder and sphere face types after STEP reimport, rejected ellipse and cube-as-sphere, editable radius recipe with independent edited-volume oracle, GUI child-process workflows and a no-STEP face-budget preview. VTK's NumPy 2.5 compatibility path emits deprecation warnings. OCP is treated as untyped in mypy. A separate earlier real Wayland session rendered source and result viewports; the **new budget controls have only been tested offscreen**.
+
+## Actual reconstruction measurements
+
+Synthetic box 20 × 11 × 7 mm, triangulated into 768 facets: **6 analytical faces, 1 solid, 99.22% face reduction**, volume **1540 mm³** with zero measured mesh-volume deviation, sampled symmetric maximum approximately **6 × 10⁻¹⁵ mm** (not a certified Hausdorff bound). Polygonal-hole box: **10 faces, 1 solid, 1140 mm³**; concave prism: **8 faces, 1 solid, 700 mm³**. Capped Ø8 × 12 mm cylinder: **512 triangles → 3 STEP faces**, radius 3.999999988 mm, approximate mesh-to-CAD maximum 0.001205 mm. Plate with one Ø8 axial bore: **1024 triangles → 7 STEP faces**, bore diameter 7.999999977 mm and approximate maximum 0.0004985 mm. The nonzero cylinder mesh-volume difference reflects tessellation chord loss, not a known error relative to original CAD. Measurements compare against a CAD tessellation; no certified global maximum is available.
+
+## Performance
+
+Measurements on Linux 6.18 WSL2 x86-64, Python 3.12.15; runs are fresh subprocesses, exclude a warm-up. `benchmarks/results-*.json` contain detailed output.
+
+| Input box triangles | Measured runs | Elapsed | Peak RSS | STEP faces |
+|---:|---:|---:|---:|---:|
+| 768 | 5 | median 0.105 s | max ~385 MiB | 6 |
+| 12,288 | 1 | 1.36 s | ~527 MiB | 6 |
+| 49,152 | 1 | 5.26 s | ~968 MiB | 6 |
+| 512 (cylinder) | 3 | median 1.10 s | max ~559 MiB | 3 |
+| 1,024 (bore plate) | 3 | median 1.09 s | max ~543 MiB | 7 |
+
+The 12,288-facet run before boundary simplification measured 4.32 s and ~1.34 GiB. cProfile shows repeated Trimesh/R-tree nearest-triangle queries as a bottleneck, with importing native modules also contributing substantially. This is **not** proof of meeting the proposed 100k-triangle/30 s/2 GiB acceptance target; that case was not run.
+
+## Incomplete requirements and deviations
+
+Phase 0 incomplete: dedicated fillet kernel spike, formal wheel/platform matrix and license audit. Phase 1 incomplete: strict certified bidirectional surface bound, full self-intersection/T-junction/topological repair audits, versioned typed IR/persistent schema, large benchmark threshold, comprehensive regression corpus and independent real-world STL trials. Phase 2 **partial**: two supported analytical cylinder families, one whole-body sphere family and a separate faceted organic baseline, but **no local primitive/freeform hybrid reconstruction of the skull**, general curved segmentation, arbitrary trim construction, blind holes, bosses or cones. Phase 3 **not complete**: the bore cutter is a native operation but no general feature planner, chamfer or fillet recovery exists. Phase 4 **partial**: GUI subprocess workflow, radius edit, sampled print-aware controls and visible two-viewport rendering checked, but no broad feature inspector/accept-reject workflow or measured interactivity target. Phase 5 **partial**: two editable JSON recipes replay, but no CadQuery scripts or FreeCAD native documents. The repository structure remains smaller than the aspirational tree in the plan.
+
+The approximate distance check does not certify that an unseen mesh has globally bounded deviation; multi-body intersection/overlap detection is incomplete. Unknown STL units require a user declaration. It is therefore inappropriate to claim the application is reliable on arbitrary unseen meshes. No fake screenshots or unmeasured benchmark figures are supplied.
+
+## Installation and usage
+
+Use Linux x86-64 and `uv sync --locked --extra dev --extra gui` from the repository root. OCP 7.9.3.1.1 and CadQuery 2.8.0 are compatible in the tested Python 3.12 environment; do not install OCP 8 over this environment. Run `uv run fastcad-gui` in a desktop graphical session with OpenGL, or `uv run fastcad --help` and the examples in [README.md](README.md). `uv run python benchmarks/run.py --family cylinder --repeat 3 --output benchmarks/results-cylinder128.json` repeats the cylinder benchmark. No FreeCAD runtime is required; only JSON recipe history, not a native parametric document, is exported. On this WSL2 host, Qt Wayland/software GL rendered a visible GUI despite VTK framebuffer warnings; Qt X11 launch failed due to missing system libxcb packages and unavailable sudo. WSL fallback: `QT_QPA_PLATFORM=wayland LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe uv run fastcad-gui`.
+
+The Apache-2.0 source license is in `LICENSE`. OCCT/OCP/Qt and transitive binary redistribution must be reviewed separately before packaged release. Local STL/3MF/STEP assets are excluded from GitHub pending rights review; the cow-skull source and derivatives must not be published. Continue development against [PLAN.md](PLAN.md) and status in [PROGRESS.md](PROGRESS.md).
+
+## 2026-12-02 organic update
+
+The GUI now has a face-budget slider and exact numeric entry, a mesh-only preflight button, requested-versus-achieved reporting, and a large faceted-STEP warning. Organic preflight and export try VTK first, then the optional topology-preserving MeshLab filter when VTK changes topology; neither reducer is allowed to silently publish a topology-changing candidate. Preflight measures vertex-to-opposite-triangle proximity but cannot certify the continuous surface or guarantee STEP validity. Install the `topology` extra and the system `libopengl0` library on Linux for the fallback. Print-aware island exclusion remains opt-in and does not establish print equivalence.
+
+At 6,000 faces and 0.3 mm sampled tolerance, local preflights passed for aloe (0.161 mm), dinosaur via MeshLab (0.243 mm), tree stump (0.114 mm) and tusk (0.011 mm). Repaired deer via MeshLab retained a closed Euler −62 mesh at 6,000 faces but failed 0.3 mm (1.085 mm measured); with a 1.1 mm tolerance it exported a valid reimported 6,000-face STEP in ~31.5 s. Garden skull has odd Euler −293 and is rejected pending a vertex-link audit; the 730-face audio holder belongs on the mechanical path. All are local regression inputs, **not bundled GitHub examples**. Historical cow measurements above apply only to the earlier cow source and must not be interpreted as deer or SolidCraft comparison results. The restricted cow preview image is not published.

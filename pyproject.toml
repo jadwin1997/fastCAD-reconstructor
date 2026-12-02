@@ -1,0 +1,37 @@
+[project]
+name = "fastcad-reconstructor"
+version = "0.1.0"
+description = "STL-to-STEP reconstruction with validated analytical and faceted workflows"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = "Apache-2.0"
+dependencies = [
+  "numpy>=2,<3",
+  "scipy>=1.14,<2",
+  "trimesh>=4,<5",
+  "shapely>=2,<3",
+  "rtree>=1,<2",
+  "cadquery-ocp>=7.9.3.1,<8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "ruff>=0.9", "mypy>=1.14", "cadquery>=2.8,<2.9"]
+gui = ["pyside6>=6.8", "pyvista>=0.44", "pyvistaqt>=0.11"]
+topology = ["pymeshlab>=2025.7,<2027", "pymeshfix>=0.18,<1"]
+
+[project.scripts]
+fastcad = "fastcad.cli:main"
+fastcad-gui = "fastcad.gui:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fastcad"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100

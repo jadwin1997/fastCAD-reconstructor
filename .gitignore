@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+out/
+# Private/local geometry and generated artifacts; do not publish without rights review.
+*.stl
+*.STL
+*.3mf
+*.step
+*.stp
+*.vtp
+*.npz
+*.stl:Zone.Identifier
+*.json:Zone.Identifier
+*.report.json
+docs/images/cow-fast-faceted.png
